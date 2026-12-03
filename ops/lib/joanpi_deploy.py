@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Deploy the Pi's apps from release tags.
+"""Deploy the Pi's apps from release tags, or from a branch while you work on one.
 
-  joanpi_deploy.py check            every repo: deploy a new v* tag if there is one (the timer)
-  joanpi_deploy.py status           what runs where, and what needs attention
-  joanpi_deploy.py NAME [REF]       deploy NAME now: newest tag, or REF (a tag, main, a commit)
+  joanpi_deploy.py check                 every repo: deploy what its track says (the timer)
+  joanpi_deploy.py status                what runs where, and what needs attention
+  joanpi_deploy.py NAME [REF]            deploy NAME now: newest tag (or its branch), or REF
+  joanpi_deploy.py NAME --track main     dev mode: every new commit on main deploys
+  joanpi_deploy.py NAME --track tags     back to releases: only new v* tags deploy
 
 Repos are listed in /etc/joanpi/deploy.toml. State lives in /var/lib/joanpi/deploy.
 Standard library only. See site/docs/deploy.html.
@@ -75,6 +77,11 @@ class Repo:
         self.dir = home / conf["dir"]
         self.port = conf.get("port")
         self.hold = list(conf.get("hold", []))
+        self.track = conf.get("track", "tags")
+
+    def track_of(self, st: dict) -> str:
+        """"tags", or the branch whose commits deploy (set in deploy.toml or by --track)."""
+        return st.get("track") or self.track
 
     def git(self, *args: str, timeout: int = 120) -> str:
         return run(["git", *args], self.dir, timeout)
@@ -278,9 +285,14 @@ def check(repo: Repo, st: dict, log) -> None:
     st["check_fails"] = 0
     newest = newest_tag(tags)
     note_untagged(repo, st, tags, head)
+    mark_following(repo, st)
     if "ref" not in st:
         st.update(ref=repo.describe_head(), sha=repo.head(), at=now(), seen=newest)
         log(f"{repo.name}: first check, running {st['ref']}; tags after {newest or 'none'} will deploy")
+        return
+    track = repo.track_of(st)
+    if track != "tags":
+        follow(repo, st, track, head if track == "main" else None, log)
         return
     if newest is None or (version(newest) <= (version(st.get("seen")) or ())):
         return
@@ -288,10 +300,48 @@ def check(repo: Repo, st: dict, log) -> None:
     st["seen"] = newest
 
 
-def needs_attention(st: dict) -> bool:
+def mark_following(repo: Repo, st: dict) -> None:
+    """Pi Chart reads this to show which apps are in dev mode."""
+    track = repo.track_of(st)
+    if track != "tags":
+        st["following"] = track
+    else:
+        st.pop("following", None)
+
+
+def follow(repo: Repo, st: dict, branch: str, head: str | None, log) -> None:
+    """Dev mode: deploy the branch's newest commit, trying each commit once."""
+    if head is None:
+        repo.fetch()
+        head = repo.resolve(branch)
+    if head in (st.get("sha"), st.get("tried")):
+        return
+    st["tried"] = head
+    deploy(repo, st, branch, force=False, log=log)
+
+
+def set_track(repo: Repo, st: dict, track: str, log) -> str:
+    if track == repo.track:
+        st.pop("track", None)
+    else:
+        st["track"] = track
+    st.pop("tried", None)
+    mark_following(repo, st)
+    if track == "tags":
+        log(f"{repo.name}: back on releases; keeps running {st.get('ref', '?')} until the next v* tag")
+        return "ok"
+    log(f"{repo.name}: following {track}; every new commit deploys (back with: deploy {repo.name} --track tags)")
+    repo.fetch()
+    st["tried"] = repo.resolve(track)
+    return deploy(repo, st, track, force=True, log=log)
+
+
+def needs_attention(st: dict, track: str = "tags") -> bool:
     last = st.get("last") or {}
     if st.get("check_fails", 0) >= CHECK_FAILS_ALLOWED:
         return True
+    if track != "tags":
+        return last.get("result") in PROBLEMS and last.get("ref") == track
     return last.get("result") in PROBLEMS and last.get("ref") == st.get("seen")
 
 
@@ -331,8 +381,10 @@ def print_status(repos: dict[str, Repo], state: dict) -> None:
             print(f"{name:10} not found at {repo.dir}")
             continue
         last = st.get("last") or {}
-        flag = "  <- needs you" if needs_attention(st) else ""
-        print(f"{name:10} running {st.get('ref', '?'):16} since {fmt_time(st.get('at'))}   newest tag {st.get('seen') or '-'}{flag}")
+        track = repo.track_of(st)
+        flag = "  <- needs you" if needs_attention(st, track) else ""
+        follows = f"   FOLLOWING {track} (dev mode)" if track != "tags" else ""
+        print(f"{name:10} running {st.get('ref', '?'):16} since {fmt_time(st.get('at'))}   newest tag {st.get('seen') or '-'}{follows}{flag}")
         if last:
             print(f"{'':10} last: {last['ref']} {last['result']} {fmt_time(last.get('at'))}  {last.get('message', '')}")
         if untagged_count(st) != 0:
@@ -366,9 +418,20 @@ def main(argv: list[str]) -> int:
     if manual:
         repo = find(repos, argv[0])
         st = state.setdefault(repo.name, {})
+        if len(argv) > 1 and argv[1] == "--track":
+            if len(argv) < 3:
+                raise SystemExit(f"usage: deploy {repo.name} --track main|tags")
+            try:
+                result = set_track(repo, st, argv[2], log)
+            except DeployError as e:
+                print(f"{repo.name}: {e}")
+                result = "failed"
+            save_state(STATE_DIR, state)
+            return 0 if result == "ok" else 1
         try:
             newest = newest_tag(repo.remote_tags())
-            ref = argv[1] if len(argv) > 1 else newest
+            track = repo.track_of(st)
+            ref = argv[1] if len(argv) > 1 else (track if track != "tags" else newest)
             if not ref:
                 raise DeployError("no v* tag on GitHub yet; give a ref, e.g. main")
             if newest and (version(newest) > (version(st.get("seen")) or ())):
@@ -399,7 +462,7 @@ def main(argv: list[str]) -> int:
             events.append(f"{name} check failed ({st['check_fails']} in a row)")
         elif last is not before:
             events.append(f"{name} {last['ref']} {last['result']}")
-        elif needs_attention(st):
+        elif needs_attention(st, repo.track_of(st)):
             events.append(f"{name} needs you")
         else:
             quiet += 1
@@ -410,8 +473,11 @@ def main(argv: list[str]) -> int:
     parts = ([f"{quiet} up to date"] if quiet else []) + events
     if waiting:
         parts.append("untagged on main: " + ", ".join(waiting))
+    following = [f"{n} ({t})" for n, r in repos.items() if (t := r.track_of(state.get(n, {}))) != "tags"]
+    if following:
+        parts.append("dev mode: " + ", ".join(following))
     print("summary: " + " · ".join(parts or ["nothing to check"]))
-    return 1 if any(needs_attention(state.get(n, {})) for n in repos) else 0
+    return 1 if any(needs_attention(state.get(n, {}), r.track_of(state.get(n, {}))) for n, r in repos.items()) else 0
 
 
 if __name__ == "__main__":

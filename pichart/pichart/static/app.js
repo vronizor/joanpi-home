@@ -427,11 +427,18 @@ async function refreshUntagged() {
     box.innerHTML = '<p class="empty" style="padding: 6px 8px; margin: 0">No deploy check has run yet (<code>joanpi-deploy</code>).</p>';
     return;
   }
+  const dev = (data.following || []).map((f) => {
+    const bad = f.result && f.result !== "ok";
+    return `<div class="untagged"><span class="state ${bad ? "bad" : "warn"}">● Dev</span>
+<span class="title">${esc(f.app)}</span>
+<span class="meta">following ${esc(f.branch)}: every push deploys · running ${esc(f.ref || "?")}${bad ? ` · last deploy ${esc(f.result)}` : ""}</span>
+<span class="meta">back to releases: <code>deploy ${esc(f.app)} --track tags</code></span></div>`;
+  }).join("");
   if (!n) {
-    box.innerHTML = '<p class="empty" style="padding: 6px 8px; margin: 0">Nothing to tag: every app\'s main is its newest release.</p>';
+    box.innerHTML = dev + '<p class="empty" style="padding: 6px 8px; margin: 0">Nothing to tag: every app\'s main is its newest release.</p>';
     return;
   }
-  box.innerHTML = data.apps.map((a) => {
+  box.innerHTML = dev + data.apps.map((a) => {
     const count = a.commits == null ? "● New" : `● ${a.commits} new`;
     const since = a.tag ? `on main since ${esc(a.tag)}` : "no v* tag yet";
     const last = a.last_commit ? ` · last commit ${ago(data.time - a.last_commit)}` : "";

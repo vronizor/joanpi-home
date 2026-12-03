@@ -46,9 +46,12 @@ def read_untagged(state_path: Path, now: float) -> dict:
     try:
         state = json.loads(state_path.read_text())
     except (OSError, ValueError):
-        return {"time": now, "known": False, "apps": []}
-    apps = []
+        return {"time": now, "known": False, "apps": [], "following": []}
+    apps, following = [], []
     for name, st in sorted(state.items()):
+        if isinstance(st, dict) and st.get("following"):
+            following.append({"app": name, "branch": st["following"], "ref": st.get("ref"),
+                              "result": (st.get("last") or {}).get("result")})
         info = st.get("untagged") if isinstance(st, dict) else None
         if not info or info.get("commits") == 0:
             continue
@@ -61,4 +64,4 @@ def read_untagged(state_path: Path, now: float) -> dict:
             "github": info.get("github"),
             "head": info.get("head"),
         })
-    return {"time": now, "known": True, "apps": apps}
+    return {"time": now, "known": True, "apps": apps, "following": following}

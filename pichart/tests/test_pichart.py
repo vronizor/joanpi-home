@@ -223,12 +223,14 @@ class UntaggedTests(unittest.TestCase):
                 "velo": {"untagged": {"head": "abc", "tag": "v0.9", "commits": 3, "github": "vronizor/velotheque"}},
                 "lux": {"untagged": {"head": "def", "tag": "v2", "commits": 0}},
                 "econ": {"untagged": {"head": "123", "tag": None}},
+                "relevo": {"ref": "main@abc1234", "following": "main", "last": {"result": "ok"}},
             }))
             data = read_untagged(path, 0)
             self.assertTrue(data["known"])
             self.assertEqual([a["app"] for a in data["apps"]], ["econ", "velo"])
             self.assertEqual(data["apps"][1]["commits"], 3)
             self.assertIsNone(data["apps"][0]["commits"])
+            self.assertEqual(data["following"], [{"app": "relevo", "branch": "main", "ref": "main@abc1234", "result": "ok"}])
 
 
 class JobsTests(unittest.TestCase):

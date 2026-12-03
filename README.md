@@ -34,7 +34,7 @@ The box under the wordmark jumps to any link in the directory or the footer: typ
 - Pi Chart code: `git pull && docker compose up -d --build pichart`.
 - `services.json` only: `docker compose restart pichart`.
 - Anything under `ops/`: `git pull && sudo ops/install.sh`.
-- The apps themselves (Telex, Vélothèque, Kiosk…): push a `v*` tag; `joanpi-deploy` deploys it within 5 minutes. See `site/docs/deploy.html`.
+- The apps themselves (Telex, Vélothèque, Kiosk…): push a `v*` tag; `joanpi-deploy` deploys it within 5 minutes. While you work on an app, `deploy NAME --track main` makes every push deploy (dev mode); `deploy NAME --track tags` goes back to releases. See `site/docs/deploy.html`.
 
 ## Pi Docs
 
@@ -135,7 +135,7 @@ Everything the Pi does on a clock runs as a systemd timer, defined in `ops/`. Ti
 |---|---|---|
 | `joanpi-gym-pull` | every 15 min | `git pull` in the Tally checkout |
 | `joanpi-home-pull` | every 15 min | `git pull` in this checkout, so homepage, Pi Docs and Pi Projects edits show up on their own. Changes under `ops/` or `pichart/` still need the steps in [Update](#update) |
-| `joanpi-deploy` | every 5 min | deploys new `v*` release tags of the apps in `/etc/joanpi/deploy.toml`, with a check and a rollback (`ops/lib/joanpi_deploy.py`, see [Deploys](site/docs/deploy.html)) |
+| `joanpi-deploy` | every 5 min | deploys new `v*` release tags of the apps in `/etc/joanpi/deploy.toml` (or every new commit on `main` for apps in dev mode), with a check and a rollback (`ops/lib/joanpi_deploy.py`, see [Deploys](site/docs/deploy.html)) |
 | `joanpi-velo-sync` | ~02:40 | Vélothèque's Strava sync (the "Sync now" job; a rate limit just resumes next night) |
 | `joanpi-lux-backup` | 03:10 | Lux Archive's `scripts/backup.sh` (commits and pushes to its data repo) |
 | `joanpi-backup` | ~04:15 | Proton Drive backup of every app's data: the sources in `/etc/joanpi/backup.toml`, Vélothèque's database and photos included |

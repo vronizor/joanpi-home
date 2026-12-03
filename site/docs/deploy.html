@@ -18,7 +18,7 @@
 <p class="tagline">deploys · tag a release, the pi picks it up</p>
 </header>
 
-<p class="toc"><a href="#how">How it works</a> - <a href="#release">Release a version</a> - <a href="#watch">Is it live?</a> - <a href="#hand">By hand on the Pi</a> - <a href="#stuck">When it doesn't deploy</a> - <a href="#apps">Which apps</a> - <a href="#install">Install</a></p>
+<p class="toc"><a href="#how">How it works</a> - <a href="#release">Release a version</a> - <a href="#dev">Dev mode</a> - <a href="#watch">Is it live?</a> - <a href="#hand">By hand on the Pi</a> - <a href="#stuck">When it doesn't deploy</a> - <a href="#apps">Which apps</a> - <a href="#install">Install</a></p>
 
 <p>The rule: <b>a push to main deploys nothing, a version tag deploys.</b> Push as often as you like. When a state of main should go live, tag it <code>v1.4</code> and the Pi deploys it within 5 minutes, even when you're away.</p>
 
@@ -49,6 +49,18 @@ git push origin v1.4</pre></div>
 <li>Never move or reuse a tag. To fix a release, make a new one (<code>v1.4.1</code>).</li>
 </ul>
 
+<h2 id="dev">Dev mode: every push deploys</h2>
+<p>While you're working on an app and want to see each change on the Pi without tagging, switch it to follow <code>main</code>:</p>
+<div class="cmd"><pre>deploy relevo --track main</pre></div>
+<ul>
+<li>It deploys <code>main</code> right away, then every new commit on <code>main</code> within 5 minutes. It shows as <code>main@abc1234</code>.</li>
+<li>The same checks apply: rollback if the new commit doesn't start, <code>hold</code> paths, new <code>.env</code> settings, edits by hand. A commit that fails is tried once, not every 5 minutes; the next push is tried again.</li>
+<li>Remember that everyone using the app sees each push, half-finished ones included.</li>
+</ul>
+<p>When it's stable, tag the version you're happy with and go back to releases:</p>
+<div class="cmd"><pre>deploy relevo --track tags</pre></div>
+<p class="note">Going back changes nothing that's running: the app stays on its last <code>main</code> commit until the next new tag. To make dev mode an app's normal setting, put <code>track = "main"</code> under it in <code>/etc/joanpi/deploy.toml</code>; <code>--track</code> still switches it either way. <code>deploy status</code>, the job summary (<code>dev mode: relevo (main)</code>) and <a href="/chart/#untagged-title">Pi Chart → Waiting for a tag</a> show which apps are in dev mode.</p>
+
 <h2 id="watch">Is it live?</h2>
 <ul>
 <li><a href="/chart/#jobs-title">Pi Chart → Jobs</a>, line <i>Deploy new release tags of the apps</i>: the last run's summary (<code>6 up to date · kiosk v1.4 ok</code>) and its log.</li>
@@ -76,7 +88,7 @@ git push origin v1.4</pre></div>
 <div class="cmd"><pre>deploy kiosk v1.4
 deploy kiosk main
 deploy kiosk v1.3</pre></div>
-<p class="note"><code>deploy kiosk main</code> is for trying out untagged code on the Pi; it shows as <code>main@abc1234</code>. It stays until the next new tag. The same checks and rollback apply as for the automatic run.</p>
+<p class="note"><code>deploy kiosk main</code> is for trying out untagged code on the Pi once; it shows as <code>main@abc1234</code>. It stays until the next new tag. The same checks and rollback apply as for the automatic run. To keep following main, use <a href="#dev">dev mode</a>.</p>
 <h3>Log of the automatic runs</h3>
 <div class="cmd"><pre>journalctl -u joanpi-deploy -n 50</pre></div>
 

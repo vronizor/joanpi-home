@@ -53,6 +53,8 @@ class DeployTest(unittest.TestCase):
 
     def repo(self, **kw) -> FakeRepo:
         conf = {"dir": "app", "hold": kw.pop("hold", [])}
+        if "track" in kw:
+            conf["track"] = kw.pop("track")
         return FakeRepo("app", conf, home=self.tmp / "home", **kw)
 
     def running(self, repo) -> str:
@@ -199,6 +201,77 @@ class DeployTest(unittest.TestCase):
         jd.deploy(repo, self.state, "v1.0", force=True, log=self.lines.append)
         self.assertEqual(self.running(repo), "1")
         self.assertEqual(self.state["ref"], "v1.0")
+
+    def test_track_main_deploys_every_push(self):
+        repo = self.repo()
+        self.check(repo)
+        self.commit("2")
+        jd.set_track(repo, self.state, "main", self.lines.append)
+        self.assertEqual(self.running(repo), "2")
+        self.assertEqual(self.state["track"], "main")
+        self.assertEqual(self.state["following"], "main")
+        self.commit("3")
+        self.check(repo)
+        self.assertEqual(self.running(repo), "3")
+        self.assertTrue(self.state["ref"].startswith("main@"))
+        ups = len(repo.ups)
+        self.check(repo)
+        self.assertEqual(len(repo.ups), ups)
+
+    def test_track_main_tries_a_broken_commit_once(self):
+        repo = self.repo(broken={"2"})
+        self.check(repo)
+        jd.set_track(repo, self.state, "main", self.lines.append)
+        self.commit("2")
+        self.check(repo)
+        self.assertEqual(self.running(repo), "1")
+        self.assertEqual(self.state["last"]["result"], "rolled-back")
+        self.assertTrue(jd.needs_attention(self.state, "main"))
+        ups = len(repo.ups)
+        self.check(repo)
+        self.assertEqual(len(repo.ups), ups)
+        self.commit("3")
+        self.check(repo)
+        self.assertEqual(self.running(repo), "3")
+        self.assertFalse(jd.needs_attention(self.state, "main"))
+
+    def test_track_main_respects_hold(self):
+        repo = self.repo(hold=["migrations/"])
+        self.check(repo)
+        jd.set_track(repo, self.state, "main", self.lines.append)
+        self.commit("2", files={"migrations/0002.py": "x"})
+        self.check(repo)
+        self.assertEqual(self.running(repo), "1")
+        self.assertEqual(self.state["last"]["result"], "held")
+
+    def test_back_to_tags_keeps_running_until_next_tag(self):
+        repo = self.repo()
+        self.check(repo)
+        jd.set_track(repo, self.state, "main", self.lines.append)
+        self.commit("2")
+        self.check(repo)
+        jd.set_track(repo, self.state, "tags", self.lines.append)
+        self.assertNotIn("track", self.state)
+        self.assertNotIn("following", self.state)
+        self.commit("3")
+        self.check(repo)
+        self.assertEqual(self.running(repo), "2")
+        git(self.src, "tag", "v1.1")
+        self.check(repo)
+        self.assertEqual(self.running(repo), "3")
+        self.assertEqual(self.state["ref"], "v1.1")
+
+    def test_track_in_config(self):
+        repo = self.repo(track="main")
+        self.check(repo)
+        self.commit("2")
+        self.check(repo)
+        self.assertEqual(self.running(repo), "2")
+        jd.set_track(repo, self.state, "tags", self.lines.append)
+        self.assertEqual(self.state["track"], "tags")
+        self.commit("3")
+        self.check(repo)
+        self.assertEqual(self.running(repo), "2")
 
 
 if __name__ == "__main__":
