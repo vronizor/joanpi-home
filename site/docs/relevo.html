@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Relevo · Pi Docs · JoanPi</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<div class="page">
+
+<header>
+<span class="home"><a href="/">← JoanPi home</a> · <a href="/docs/">Pi Docs</a></span>
+<h1><a class="logo" href="/"><span class="pi">Pi</span><span class="rest">Docs</span></a></h1>
+<p class="tagline">relevo · the family schedule app, on the pi</p>
+</header>
+
+<p class="toc"><a href="#where">Where it lives</a> - <a href="#who">Who is who</a> - <a href="#test">Test period</a> - <a href="#end">Ending the test</a> - <a href="#restore">Restore</a></p>
+
+<p><a href="https://relevo.tailaccc17.ts.net/hoy">Relevo</a> turns the weekly template of care roles, routines and chores into each parent's day. The how and why of the app itself are in its repo's README; this page is what to do on the Pi.</p>
+
+<h2 id="where">Where it lives</h2>
+<div class="scroll">
+<table>
+<tr><th>What</th><th>Where</th></tr>
+<tr><td>Checkout</td><td><code>~/relevo</code></td></tr>
+<tr><td>Container</td><td><code>relevo</code>, host network, <code>127.0.0.1:8070</code></td></tr>
+<tr><td>Data (SQLite)</td><td><code>~/relevo/data</code></td></tr>
+<tr><td>Settings</td><td><code>~/relevo/.env</code></td></tr>
+<tr><td>Tailnet name</td><td><code>svc:relevo</code></td></tr>
+<tr><td>Backup</td><td>source <code>relevo</code> in <code>/etc/joanpi/backup.toml</code></td></tr>
+</table>
+</div>
+<h3>Is it up?</h3>
+<div class="cmd"><pre>curl -fsS 127.0.0.1:8070/healthz
+docker logs relevo --tail 50</pre></div>
+<h3>See any moment of the plan</h3>
+<p>Add <code>?as_of=YYYY-MM-DDTHH:MM</code> to <code>/hoy</code>, e.g. <code>/hoy?as_of=2027-01-12T17:30</code>.</p>
+
+<h2 id="who">Who is who</h2>
+<p>Each phone is recognised by the <code>Tailscale-User-Login</code> header that <code>tailscale serve</code> adds. <code>RELEVO_LOGINS</code> in <code>.env</code> maps logins to people. To see what a phone sends, open <a href="https://relevo.tailaccc17.ts.net/whoami">/whoami</a> from it. A phone whose login isn't mapped gets a one-time "¿Quién eres?" picker.</p>
+<p>After changing <code>.env</code>:</p>
+<div class="cmd"><pre>deploy relevo main</pre></div>
+
+<h2 id="test">Test period (until 11 Jan 2027)</h2>
+<p>Relevo is in dev mode: every push to <code>main</code> is live within 5 minutes. Notes left in the app go to GitHub every night at 02:10, a scheduled Claude run answers and fixes them, and its push deploys by itself.</p>
+<h3>The notes job</h3>
+<div class="cmd"><pre>crontab -l | grep relevo
+tail -n 20 ~/relevo-nightly.log</pre></div>
+<h3>Push the notes now</h3>
+<div class="cmd"><pre>~/relevo/ops/relevo-nightly.sh notas</pre></div>
+<p class="note">It pushes only when the notes changed since the last run.</p>
+
+<h2 id="end">Ending the test (11 Jan 2027)</h2>
+<ol>
+<li>Remove the <code>relevo-nightly.sh</code> line: <code>crontab -e</code>.</li>
+<li>Back to releases:
+<div class="cmd"><pre>deploy relevo --track tags</pre></div></li>
+<li>On <a href="https://relevo.tailaccc17.ts.net/notas">/notas</a>, press <i>Terminar la prueba</i>. It deletes tick-offs and changes from before the start date; the template and the notes stay.</li>
+</ol>
+
+<h2 id="restore">Restore</h2>
+<div class="cmd"><pre>joanpi-backup restore relevo</pre></div>
+<p>It downloads the latest archive, checks the database and prints where it unpacked (paths mirror the Pi's). To put it back:</p>
+<div class="cmd"><pre>docker stop relevo
+cp &lt;unpacked&gt;/home/&lt;user&gt;/relevo/data/* ~/relevo/data/
+docker start relevo</pre></div>
+<p class="note">Stop the container first: copying a live SQLite file can leave it half-written.</p>
+
+<footer>
+<span><a href="/">JoanPi home</a> - <a href="/docs/">Pi Docs</a> - <a href="/docs/recipes.html">Recipes</a></span>
+<span>Copyright © 2026 JoanPi. Tailnet only.</span>
+</footer>
+
+</div>
+<script src="/docs/docs.js"></script>
+</body>
+</html>

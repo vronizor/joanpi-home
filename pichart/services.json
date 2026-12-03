@@ -11,5 +11,6 @@
   {"key": "home", "label": "JoanPi home", "url": "https://home.tailaccc17.ts.net/", "port": 8030, "activity": "requests", "match": {"name": "joanpi-home"}},
   {"key": "gym", "label": "Tally", "url": "https://gym.tailaccc17.ts.net/", "port": 8050, "activity": "requests", "match": {"name": "gym"}},
   {"key": "lux", "label": "Lux Archive", "url": "https://photos.tailaccc17.ts.net/", "port": 8060, "activity": "requests", "match": {"name": "lux-archive"}},
+  {"key": "relevo", "label": "Relevo", "url": "https://relevo.tailaccc17.ts.net/", "port": 8070, "activity": "requests", "match": {"name": "relevo"}},
   {"key": "pichart", "label": "Pi Chart", "url": "https://home.tailaccc17.ts.net/chart/", "port": 8040, "activity": "none", "match": {"name": "pichart"}}
 ]

@@ -44,6 +44,7 @@ Static pages in `site/docs/`, styled by `docs.css`; `docs.js` adds a Copy button
 |---|---|
 | `deploy.html` | Deploys: release tags, what the Pi does with them, what to do when one doesn't go live |
 | `recipes.html` | Recipes: commands for joan-pi (connect, services and ports, deploy, Docker, health, jobs, troubleshooting) |
+| `relevo.html` | Relevo on the Pi: where it lives, identity, the test period's notes job, ending the test, restore |
 | `phone.html` | Android phone backup and cleanup from the Mac, with `phone-dump.sh` (map, copy, verify, delete only what verified) |
 
 To add a page: copy `phone.html` for the header and footer, add it to the list in `docs/index.html`. A script a page hands out lives next to it and is fetched with `curl -fsSO https://home.tailaccc17.ts.net/docs/<script>`. This repo is public: nothing personal (IDs, prices, addresses beyond the tailnet names) goes in a page.
