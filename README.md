@@ -34,7 +34,12 @@ The box under the wordmark jumps to any link in the directory or the footer: typ
 - Pi Chart code: `git pull && docker compose up -d --build pichart`.
 - `services.json` only: `docker compose restart pichart`.
 - Anything under `ops/`: `git pull && sudo ops/install.sh`.
-- The apps themselves (Telex, Vélothèque, Kiosk…): push a `v*` tag; `joanpi-deploy` deploys it within 5 minutes. While you work on an app, `deploy NAME --track main` makes every push deploy (dev mode); `deploy NAME --track tags` goes back to releases. See `site/docs/deploy.html`.
+- The apps themselves (Telex, Vélothèque, Kiosk…): a new `v*` tag deploys, within 5 minutes (`joanpi-deploy`). See `site/docs/deploy.html`.
+  - **Release by commit message:** put `[release]` in a commit message pushed to main (`[release minor]`, `[release major]` for bigger bumps). The app's `.github/workflows/release.yml` calls this repo's reusable `.github/workflows/release.yml`, which runs the app's tests and, if they pass, tags the next version and publishes a GitHub release listing the commits since the last tag. `[release]` bumps the last number (`v1.4` → `v1.5`, `v1.4.1` → `v1.4.2`); minor and major bump the second and first number and reset the rest; the first release is `v0.1.0`. Claude sessions can release this way too, since all it takes is a push.
+  - Version logic: `ops/lib/joanpi_release.py` (tests in `ops/tests/test_release.py`, run by `.github/workflows/tests.yml`). The app workflows use this repo's `main`, so a change here applies to every app at once.
+  - Dry run: the app's GitHub page → *Actions* → *release* → *Run workflow*. It prints the version it would create and runs the tests, without tagging.
+  - Tagging by hand still works: `git tag v1.4 && git push origin v1.4`.
+  - While you work on an app, `deploy NAME --track main` makes every push deploy (dev mode); `deploy NAME --track tags` goes back to releases.
 
 ## Pi Docs
 

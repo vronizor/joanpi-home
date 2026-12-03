@@ -1,0 +1,116 @@
+# Tags a release when a push to main carries [release], [release minor] or [release major]
+# in a commit message. Called from each app's .github/workflows/release.yml; the Pi
+# deploys the new v* tag. Version logic: ops/lib/joanpi_release.py. Docs: site/docs/deploy.html.
+name: release
+
+on:
+  workflow_call:
+    inputs:
+      test-command:
+        description: Run before tagging; no tag if it fails. Empty skips. uv is installed.
+        type: string
+        default: ""
+      node-version:
+        description: Set up this Node version for the test command. Empty skips.
+        type: string
+        default: ""
+      dry-run:
+        description: Print the version it would create, run the tests, tag nothing.
+        type: boolean
+        default: false
+      bump:
+        description: With dry-run, plan this bump (release, minor, major) whatever the messages say.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: joanpi-release-${{ github.repository }}${{ inputs.dry-run && '-dry-run' || '' }}
+      cancel-in-progress: false
+    steps:
+      - name: Get the release script from joanpi-home
+        uses: actions/checkout@v7
+        with:
+          repository: vronizor/joanpi-home
+          ref: main
+          path: .joanpi-release
+          sparse-checkout: ops/lib/joanpi_release.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - run: mv .joanpi-release/ops/lib/joanpi_release.py "$RUNNER_TEMP/" && rm -rf .joanpi-release
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          BUMP: ${{ inputs.dry-run && (inputs.bump || 'release') || '' }}
+        run: |
+          python3 "$RUNNER_TEMP/joanpi_release.py" plan --after "$AFTER" \
+            ${BEFORE:+--before "$BEFORE"} ${BUMP:+--bump "$BUMP"} --notes "$RUNNER_TEMP/notes.md"
+
+      - if: steps.plan.outputs.tag != '' && inputs.test-command != ''
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+
+      - if: steps.plan.outputs.tag != '' && inputs.test-command != '' && inputs.node-version != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Test
+        if: steps.plan.outputs.tag != '' && inputs.test-command != ''
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: bash -euo pipefail -c "$TEST_COMMAND"
+
+      - name: Tag and release
+        if: steps.plan.outputs.tag != '' && !inputs.dry-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          SHA: ${{ steps.plan.outputs.sha }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            echo "::error::$TAG already exists on GitHub; nothing created"
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Summary
+        if: always() && steps.plan.outcome == 'success'
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+          SHA: ${{ steps.plan.outputs.sha }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            if [ -z "$TAG" ]; then
+              echo "Nothing to release at ${SHA:0:7}."
+            elif [ "$DRY_RUN" = true ]; then
+              echo "**Dry run:** would create **$TAG** at ${SHA:0:7} (previous: ${PREVIOUS:-none}). Tests: $JOB_STATUS. Nothing was tagged."
+            elif [ "$JOB_STATUS" = success ]; then
+              echo "Released **$TAG** at ${SHA:0:7} (previous: ${PREVIOUS:-none}). The Pi deploys it within 5 minutes."
+            else
+              echo "**No tag:** $TAG was planned but a step failed (tests?). Fix it and push another commit with the marker."
+            fi
+            if [ -n "$TAG" ]; then echo; cat "$RUNNER_TEMP/notes.md"; fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,25 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["ops/**", ".github/workflows/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          git config --global user.email ci@localhost
+          git config --global user.name ci
+          git config --global init.defaultBranch main
+      - run: python3 -m unittest discover -s ops/tests -v

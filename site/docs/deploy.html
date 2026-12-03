@@ -20,7 +20,7 @@
 
 <p class="toc"><a href="#how">How it works</a> - <a href="#release">Release a version</a> - <a href="#dev">Dev mode</a> - <a href="#watch">Is it live?</a> - <a href="#hand">By hand on the Pi</a> - <a href="#stuck">When it doesn't deploy</a> - <a href="#apps">Which apps</a> - <a href="#install">Install</a></p>
 
-<p>The rule: <b>a push to main deploys nothing, a version tag deploys.</b> Push as often as you like. When a state of main should go live, tag it <code>v1.4</code> and the Pi deploys it within 5 minutes, even when you're away.</p>
+<p>The rule: <b>a push to main deploys nothing, a version tag deploys.</b> Push as often as you like. When a state of main should go live, write <code>[release]</code> in the commit message: GitHub tags the next version and the Pi deploys it within 5 minutes, even when you're away.</p>
 
 <h2 id="how">How it works</h2>
 <ul>
@@ -32,16 +32,32 @@
 <p class="note">At a tag, the checkout isn't on a branch ("detached"). That's on purpose: the folder holds exactly the tagged code. So in these folders, <b>don't <code>git pull</code> or <code>git checkout</code> by hand any more</b>. Use <code>deploy</code> (below), which keeps track of what is running.</p>
 
 <h2 id="release">Release a version</h2>
-<h3>From the laptop</h3>
+<h3>Write [release] in a commit message</h3>
+<div class="cmd"><pre>git commit -m "Weekly chart [release]"
+git push</pre></div>
+<ul>
+<li>On every push to <code>main</code>, GitHub looks at each pushed commit's message. Without a marker, nothing happens.</li>
+<li><code>[release]</code> bumps the last number: <code>v1.4</code> → <code>v1.5</code>, <code>v1.4.1</code> → <code>v1.4.2</code>. <code>[release minor]</code> bumps the second (<code>v1.4.1</code> → <code>v1.5.0</code>), <code>[release major]</code> the first (<code>v1.4</code> → <code>v2.0</code>). An app with no tag yet starts at <code>v0.1.0</code>.</li>
+<li>It runs the app's tests first. If they fail, no tag: fix it and push another commit with the marker.</li>
+<li>The tag goes on the newest pushed commit, with a GitHub release listing the commits since the previous tag. A commit that already has a tag is skipped.</li>
+<li>Check it: the repo → <i>Actions</i> → <i>release</i>. The run's summary says which tag it made, or why it didn't.</li>
+</ul>
+<p class="note">Claude sessions can release this way too: pushing a commit with <code>[release]</code> is enough, no tag needed. Ask for a release and Claude adds the marker; without it, Claude pushing to main still deploys nothing (unless the app is in <a href="#dev">dev mode</a>).</p>
+<h3>Dry run</h3>
+<ul>
+<li>The repo → <i>Actions</i> → <i>release</i> → <i>Run workflow</i>, on <code>main</code>. Pick the bump.</li>
+<li>It prints the version it would create and runs the tests. Nothing is tagged.</li>
+</ul>
+<h3>By hand, from the laptop</h3>
 <div class="cmd"><pre>git tag v1.4
 git push origin v1.4</pre></div>
-<h3>From the phone</h3>
+<h3>By hand, from the phone</h3>
 <ul>
 <li>GitHub → the repo → <i>Releases</i> → <i>Draft a new release</i>.</li>
 <li><i>Choose a tag</i>: type <code>v1.4</code>, pick <i>Create new tag on publish</i>, target <code>main</code>.</li>
 <li><i>Publish release</i>. The notes are optional.</li>
 </ul>
-<p class="note">Claude in the app can push to main but can't create tags or releases, so tagging stays your step: Claude pushing to main deploys nothing. Claude Code on the laptop can tag when you ask.</p>
+<p class="note">Tags made by hand and tags made from <code>[release]</code> are the same to the Pi. The next <code>[release]</code> counts on from whichever is newest.</p>
 <h3>Tag names</h3>
 <ul>
 <li><code>v</code> + numbers and dots: <code>v1.4</code>, <code>v1.4.1</code>, <code>v2</code>. Anything else (<code>v1.5-rc1</code>, <code>latest</code>) is ignored, so it can be used to mark things without deploying them.</li>
