@@ -89,6 +89,10 @@ git push origin v1.4</pre></div>
 deploy kiosk main
 deploy kiosk v1.3</pre></div>
 <p class="note"><code>deploy kiosk main</code> is for trying out untagged code on the Pi once; it shows as <code>main@abc1234</code>. It stays until the next new tag. The same checks and rollback apply as for the automatic run. To keep following main, use <a href="#dev">dev mode</a>.</p>
+<h3>Watch what it's doing</h3>
+<div class="cmd"><pre>deploy kiosk -v
+deploy check --verbose</pre></div>
+<p class="note"><code>-v</code> (or <code>--verbose</code>) works with any deploy command: each step with its time since start, every git and docker command it runs, the Docker build output as it happens, then the container states and how long the port took to answer. Handy when a build seems stuck or a deploy rolls back.</p>
 <h3>Log of the automatic runs</h3>
 <div class="cmd"><pre>journalctl -u joanpi-deploy -n 50</pre></div>
 

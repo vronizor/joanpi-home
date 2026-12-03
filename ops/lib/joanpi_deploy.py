@@ -7,6 +7,8 @@
   joanpi_deploy.py NAME --track main     dev mode: every new commit on main deploys
   joanpi_deploy.py NAME --track tags     back to releases: only new v* tags deploy
 
+  -v, --verbose   add to any of these: each step and command with timings, build output live
+
 Repos are listed in /etc/joanpi/deploy.toml. State lives in /var/lib/joanpi/deploy.
 Standard library only. See site/docs/deploy.html.
 """
@@ -19,6 +21,7 @@ import socket
 import subprocess
 import sys
 import time
+import threading
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -34,6 +37,8 @@ WAIT_S = 180
 SETTLE_S = 15
 PORT_WAIT_S = 60
 BUILD_TIMEOUT_S = 45 * 60
+VERBOSE = False
+_T0 = time.monotonic()
 
 
 class DeployError(Exception):
@@ -59,16 +64,58 @@ def env_keys(text: str | None) -> set[str]:
     return {m.group(1) for line in text.splitlines() if (m := ENV_KEY_RE.match(line))}
 
 
-def run(cmd: list[str], cwd: Path, timeout: int = 300) -> str:
+def trace(msg: str) -> None:
+    if VERBOSE:
+        print(f"  [{time.monotonic() - _T0:6.1f}s] {msg}", flush=True)
+
+
+def run_failure(cmd: list[str], code: int, text: str) -> DeployError:
+    err = [l.strip() for l in text.splitlines() if l.strip()]
+    key = next((l for l in err if re.search(r"denied|not found|fatal|error", l, re.I)), err[-1] if err else None)
+    return DeployError(f"{' '.join(cmd[:3])}: {key or 'exit ' + str(code)}")
+
+
+def run_streaming(cmd: list[str], cwd: Path, timeout: int) -> str:
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    timed_out = threading.Event()
+
+    def kill():
+        timed_out.set()
+        p.kill()
+
+    killer = threading.Timer(timeout, kill)
+    killer.start()
+    lines: list[str] = []
     try:
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
+        for line in p.stdout:
+            print(f"           | {line.rstrip()}", flush=True)
+            lines.append(line)
+        p.wait()
+    finally:
+        killer.cancel()
+    if timed_out.is_set():
         raise DeployError(f"{' '.join(cmd[:3])} timed out after {timeout}s")
-    if r.returncode:
-        err = [l.strip() for l in (r.stderr or r.stdout).splitlines() if l.strip()]
-        key = next((l for l in err if re.search(r"denied|not found|fatal|error", l, re.I)), err[-1] if err else None)
-        raise DeployError(f"{' '.join(cmd[:3])}: {key or 'exit ' + str(r.returncode)}")
-    return r.stdout
+    if p.returncode:
+        raise run_failure(cmd, p.returncode, "".join(lines))
+    return "".join(lines)
+
+
+def run(cmd: list[str], cwd: Path, timeout: int = 300, stream: bool = False) -> str:
+    started = time.monotonic()
+    trace(f"$ {' '.join(cmd)}")
+    if stream and VERBOSE:
+        out = run_streaming(cmd, cwd, timeout)
+    else:
+        try:
+            r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise DeployError(f"{' '.join(cmd[:3])} timed out after {timeout}s")
+        if r.returncode:
+            raise run_failure(cmd, r.returncode, r.stderr or r.stdout)
+        out = r.stdout
+    if (took := time.monotonic() - started) >= 1:
+        trace(f"  took {took:.1f}s")
+    return out
 
 
 class Repo:
@@ -166,7 +213,7 @@ class Repo:
 
     def compose_up(self) -> None:
         run(["docker", "compose", "up", "-d", "--build", "--remove-orphans",
-             "--wait", "--wait-timeout", str(WAIT_S)], self.dir, BUILD_TIMEOUT_S)
+             "--wait", "--wait-timeout", str(WAIT_S)], self.dir, BUILD_TIMEOUT_S, stream=True)
 
     def compose_states(self) -> dict[str, str]:
         out = run(["docker", "compose", "ps", "-a", "--format", "json"], self.dir).strip()
@@ -181,16 +228,21 @@ class Repo:
             return False
 
     def verify(self) -> None:
+        trace(f"letting containers settle for {SETTLE_S}s")
         time.sleep(SETTLE_S)
-        bad = {s: st for s, st in self.compose_states().items() if st != "running"}
+        states = self.compose_states()
+        trace("containers: " + (", ".join(f"{s} {st}" for s, st in states.items()) or "none"))
+        bad = {s: st for s, st in states.items() if st != "running"}
         if bad:
             raise DeployError("not running: " + ", ".join(f"{s} ({st})" for s, st in bad.items()))
         if self.port:
-            deadline = time.monotonic() + PORT_WAIT_S
+            trace(f"waiting for port {self.port} (up to {PORT_WAIT_S}s)")
+            started = time.monotonic()
             while not self.port_open():
-                if time.monotonic() > deadline:
+                if time.monotonic() - started > PORT_WAIT_S:
                     raise DeployError(f"nothing answers on port {self.port}")
                 time.sleep(3)
+            trace(f"port {self.port} answers after {time.monotonic() - started:.0f}s")
 
 
 def label_for(ref: str, sha: str) -> str:
@@ -207,12 +259,14 @@ def deploy(repo: Repo, st: dict, ref: str, force: bool, log) -> str:
         log(f"{repo.name}: {ref} {result}: {message}" if message else f"{repo.name}: {ref} {result}")
         return result
 
+    trace(f"{repo.name}: deploy {ref} in {repo.dir}")
     if repo.dirty():
         return finish("blocked", "tracked files changed by hand in the checkout (git status)")
     repo.fetch()
     new = repo.resolve(ref)
     old = repo.head()
     label = label_for(ref, new)
+    trace(f"{repo.name}: {ref} is {new[:7]}, checkout is on {old[:7]}")
     if new == old:
         st.update(ref=label, sha=new, at=now())
         return finish("ok", "already running")
@@ -220,11 +274,14 @@ def deploy(repo: Repo, st: dict, ref: str, force: bool, log) -> str:
         return finish("held", f"touches {', '.join(held[:3])}; deploy by hand: deploy {repo.name} {ref}")
     if missing := repo.missing_env(old, new):
         return finish("blocked", f"add to .env first: {', '.join(missing)}")
+    trace(f"{repo.name}: no hand edits, held paths or missing .env keys")
     previous = st.get("ref") or old[:7]
     log(f"{repo.name}: deploying {label} (was {previous})")
     try:
         repo.checkout(new)
+        trace(f"{repo.name}: building and starting containers")
         repo.compose_up()
+        trace(f"{repo.name}: checking it runs")
         repo.verify()
     except DeployError as e:
         reason = str(e)
@@ -284,6 +341,8 @@ def check(repo: Repo, st: dict, log) -> None:
     tags, head = repo.remote_refs()
     st["check_fails"] = 0
     newest = newest_tag(tags)
+    trace(f"{repo.name}: GitHub main at {head[:7] if head else '?'}, newest tag {newest or 'none'}, "
+          f"running {st.get('ref', '?')}, track {repo.track_of(st)}")
     note_untagged(repo, st, tags, head)
     mark_following(repo, st)
     if "ref" not in st:
@@ -295,6 +354,7 @@ def check(repo: Repo, st: dict, log) -> None:
         follow(repo, st, track, head if track == "main" else None, log)
         return
     if newest is None or (version(newest) <= (version(st.get("seen")) or ())):
+        trace(f"{repo.name}: no tag newer than {st.get('seen') or 'none'}, nothing to do")
         return
     deploy(repo, st, newest, force=False, log=log)
     st["seen"] = newest
@@ -315,6 +375,7 @@ def follow(repo: Repo, st: dict, branch: str, head: str | None, log) -> None:
         repo.fetch()
         head = repo.resolve(branch)
     if head in (st.get("sha"), st.get("tried")):
+        trace(f"{repo.name}: {branch} {head[:7]} already " + ("running" if head == st.get("sha") else "tried"))
         return
     st["tried"] = head
     deploy(repo, st, branch, force=False, log=log)
@@ -392,6 +453,9 @@ def print_status(repos: dict[str, Repo], state: dict) -> None:
 
 
 def main(argv: list[str]) -> int:
+    global VERBOSE
+    VERBOSE = any(a in ("-v", "--verbose") for a in argv)
+    argv = [a for a in argv if a not in ("-v", "--verbose")]
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0

@@ -276,3 +276,43 @@ class DeployTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerboseTest(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, jd, "VERBOSE", jd.VERBOSE)
+        jd.VERBOSE = True
+        self.cwd = Path(tempfile.mkdtemp())
+
+    def capture(self, fn):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            result = fn()
+        return result, buf.getvalue()
+
+    def test_streamed_output_is_shown_and_returned(self):
+        out, shown = self.capture(lambda: jd.run(["sh", "-c", "echo step one; echo step two >&2"], self.cwd, stream=True))
+        self.assertIn("step one", out)
+        self.assertIn("| step two", shown)
+        self.assertIn("$ sh -c", shown)
+
+    def test_streamed_failure_keeps_the_reason(self):
+        with self.assertRaisesRegex(jd.DeployError, "error: image broke"):
+            self.capture(lambda: jd.run(["sh", "-c", "echo building; echo 'error: image broke'; echo bye; exit 3"],
+                                        self.cwd, stream=True))
+
+    def test_streamed_timeout(self):
+        with self.assertRaisesRegex(jd.DeployError, "timed out after 1s"):
+            self.capture(lambda: jd.run(["sleep", "5"], self.cwd, timeout=1, stream=True))
+
+    def test_quiet_by_default(self):
+        jd.VERBOSE = False
+        _, shown = self.capture(lambda: jd.run(["sh", "-c", "echo hi"], self.cwd, stream=True))
+        self.assertEqual(shown, "")
+
+    def test_flag_anywhere_in_argv(self):
+        _, shown = self.capture(lambda: jd.main(["--help", "-v"]))
+        self.assertTrue(jd.VERBOSE)
+        self.assertIn("--verbose", shown)
