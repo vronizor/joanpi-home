@@ -343,8 +343,11 @@ def check(repo: Repo, st: dict, log) -> None:
     newest = newest_tag(tags)
     trace(f"{repo.name}: GitHub main at {head[:7] if head else '?'}, newest tag {newest or 'none'}, "
           f"running {st.get('ref', '?')}, track {repo.track_of(st)}")
-    note_untagged(repo, st, tags, head)
     mark_following(repo, st)
+    if repo.track_of(st) == "tags":
+        note_untagged(repo, st, tags, head)
+    else:
+        st.pop("untagged", None)
     if "ref" not in st:
         st.update(ref=repo.describe_head(), sha=repo.head(), at=now(), seen=newest)
         log(f"{repo.name}: first check, running {st['ref']}; tags after {newest or 'none'} will deploy")

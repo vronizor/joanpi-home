@@ -52,6 +52,7 @@ def read_untagged(state_path: Path, now: float) -> dict:
         if isinstance(st, dict) and st.get("following"):
             following.append({"app": name, "branch": st["following"], "ref": st.get("ref"),
                               "result": (st.get("last") or {}).get("result")})
+            continue
         info = st.get("untagged") if isinstance(st, dict) else None
         if not info or info.get("commits") == 0:
             continue

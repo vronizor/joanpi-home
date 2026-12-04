@@ -223,7 +223,8 @@ class UntaggedTests(unittest.TestCase):
                 "velo": {"untagged": {"head": "abc", "tag": "v0.9", "commits": 3, "github": "vronizor/velotheque"}},
                 "lux": {"untagged": {"head": "def", "tag": "v2", "commits": 0}},
                 "econ": {"untagged": {"head": "123", "tag": None}},
-                "relevo": {"ref": "main@abc1234", "following": "main", "last": {"result": "ok"}},
+                "relevo": {"ref": "main@abc1234", "following": "main", "last": {"result": "ok"},
+                           "untagged": {"head": "456", "tag": None, "commits": 20}},
             }))
             data = read_untagged(path, 0)
             self.assertTrue(data["known"])
