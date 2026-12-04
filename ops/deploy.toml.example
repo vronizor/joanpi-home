@@ -38,3 +38,7 @@ port = 8095
 [repos.lux]
 dir = "lux-archive"
 port = 8060
+
+[repos.relevo]
+dir = "relevo"
+port = 8070
