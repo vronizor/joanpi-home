@@ -97,7 +97,11 @@ docker compose up -d</pre></div>
 <div class="cmd"><pre>vcgencmd measure_temp</pre></div>
 <h3>Undervoltage and throttling</h3>
 <div class="cmd"><pre>vcgencmd get_throttled</pre></div>
-<p class="note"><code>throttled=0x0</code> means all clear. Anything else means undervoltage or throttling happened since boot: check the power supply first, as a weak one is a common cause of SD card corruption.</p>
+<p class="note"><code>throttled=0x0</code> means all clear. Anything else means undervoltage or throttling happened since boot: check the power supply first, as a weak one makes the SSD drop out.</p>
+<h3>Storage: which drive, and its health</h3>
+<div class="cmd"><pre>findmnt /
+sudo nvme smart-log /dev/nvme0n1</pre></div>
+<p class="note"><code>findmnt</code> should show <code>/dev/nvme0n1p2</code>. Reading the health log, boot order and the SD card fallback: <a href="/docs/storage.html">Storage</a>.</p>
 <h3>Memory, disk and uptime</h3>
 <div class="cmd"><pre>free -h
 df -h

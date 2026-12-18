@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Storage · Pi Docs · JoanPi</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<div class="page">
+
+<header>
+<span class="home"><a href="/">← JoanPi home</a> · <a href="/docs/">Pi Docs</a></span>
+<h1><a class="logo" href="/"><span class="pi">Pi</span><span class="rest">Docs</span></a></h1>
+<p class="tagline">storage · the nvme ssd, boot order, the sd card fallback</p>
+</header>
+
+<p class="toc"><a href="#setup">Setup</a> - <a href="#health">Health</a> - <a href="#boot">Boot order</a> - <a href="#fallback">SD card fallback</a> - <a href="#trouble">When it won't boot</a> - <a href="#move">Moving to another drive</a></p>
+
+<p>Since 18 Dec 2026 joan-pi runs entirely from an NVMe SSD: the OS, Docker and every service's data. The SD card it ran from before is kept aside as a fallback.</p>
+
+<h2 id="setup">Setup</h2>
+<div class="scroll">
+<table>
+<tr><th>What</th><th>Detail</th></tr>
+<tr><td>Adapter</td><td>Raspberry Pi M.2 HAT+ Compact, inside the official case, fan and lid on</td></tr>
+<tr><td>Drive</td><td>256 GB NVMe, M.2 2230 (bought used)</td></tr>
+<tr><td>Partitions</td><td><code>nvme0n1p1</code> boot (<code>/boot/firmware</code>), <code>nvme0n1p2</code> system (<code>/</code>)</td></tr>
+<tr><td>PCIe speed</td><td>Gen 2, the certified default. <code>pciex1_gen=3</code> stays out of <code>config.txt</code></td></tr>
+<tr><td>Boot order</td><td><code>0xf146</code>: SSD, then USB, then SD card</td></tr>
+<tr><td>TRIM</td><td><code>fstrim.timer</code>, weekly</td></tr>
+</table>
+</div>
+<h3>Is it running from the SSD?</h3>
+<div class="cmd"><pre>findmnt /
+lsblk</pre></div>
+<p class="note"><code>findmnt</code> should show <code>/dev/nvme0n1p2</code>. If it shows <code>mmcblk0p2</code>, the Pi booted the SD card.</p>
+
+<h2 id="health">Health</h2>
+<h3>Drive health (monthly)</h3>
+<div class="cmd"><pre>sudo nvme smart-log /dev/nvme0n1</pre></div>
+<p>Watch three lines: <code>critical_warning</code> must be 0, <code>media_errors</code> must stay 0, <code>percentage_used</code> is the share of rated wear used (1% when installed). <code>unsafe_shutdowns</code> counts power cuts without a clean shutdown; the drive arrived with 215 from its previous life.</p>
+<h3>Temperatures</h3>
+<div class="cmd"><pre>sudo nvme smart-log /dev/nvme0n1 | grep -i temp
+vcgencmd measure_temp
+vcgencmd get_throttled</pre></div>
+<p class="note">At install, idle: drive 27 °C, Pi 43 °C. <code>throttled=0x0</code> means no throttling or undervoltage since boot.</p>
+<h3>TRIM</h3>
+<div class="cmd"><pre>systemctl status fstrim.timer
+sudo fstrim -v /</pre></div>
+<h3>Kernel messages about the drive</h3>
+<div class="cmd"><pre>sudo dmesg | grep -iE 'nvme|pcie'</pre></div>
+<p class="note">"Ignoring bogus Namespace Identifiers" and "using unchecked data buffer" are harmless on this drive. I/O errors or timeouts are not: see <a href="#trouble">When it won't boot</a>.</p>
+
+<h2 id="boot">Boot order</h2>
+<div class="cmd"><pre>sudo rpi-eeprom-config | grep BOOT_ORDER</pre></div>
+<p>Read the value right to left, ignoring <code>0x</code>: <code>6</code> = NVMe, <code>4</code> = USB, <code>1</code> = SD card, <code>f</code> = start over. Only the rightmost digit needs to be <code>6</code>.</p>
+<h3>Set it</h3>
+<p><code>sudo raspi-config</code> → Advanced Options → Boot Order → NVMe/USB Boot. It writes the bootloader chip immediately (<code>UPDATE SUCCESSFUL</code>), no reboot needed. Each run rewrites the chip, so don't run it to check: use the command above.</p>
+
+<h2 id="fallback">SD card fallback</h2>
+<p>The old SD card is a frozen copy of the system as it was on 18 Dec 2026. It boots on its own if put back with the SSD missing or failing.</p>
+<div class="warn">Never run the SD card while the SSD system is online: same hostname, same Tailscale identity, older data.</div>
+<h3>Refresh it from the SSD (optional, monthly)</h3>
+<p>With the card in a USB reader, or in the slot (the SSD still boots first):</p>
+<div class="cmd"><pre>sudo systemctl stop 'joanpi-*.timer' 'joanpi-*.service' cron
+sudo systemctl stop docker.socket docker.service containerd
+lsblk                                  # find the card: mmcblk0, or sdX in a reader
+sudo rpi-clone mmcblk0
+sudo reboot</pre></div>
+<p class="note">Stopping Docker first keeps databases from being copied half-written. The reboot brings every job and container back.</p>
+
+<h2 id="trouble">When it won't boot</h2>
+<div class="scroll">
+<table>
+<tr><th>Symptom</th><th>What to do</th></tr>
+<tr><td>No SSH a few minutes after a reboot</td><td>Unplug, take the SSD out of its slot (or put the SD card in with the SSD out), power on: the SD card system boots. Then investigate the SSD from there.</td></tr>
+<tr><td>The drive disappears, I/O errors in <code>dmesg</code></td><td>Power off, unplug, reseat the ribbon in the Pi's PCIe connector (copper contacts toward the USB ports, latch fully down). Check the power supply; confirm no <code>pciex1_gen=3</code>.</td></tr>
+<tr><td>HAT power LED off</td><td>The ribbon isn't making contact: reseat it.</td></tr>
+<tr><td><code>get_throttled</code> not <code>0x0</code></td><td>Check the case fan is plugged in and spinning. The Active Cooler doesn't fit under the Compact HAT.</td></tr>
+</table>
+</div>
+<h3>Reseating the ribbon</h3>
+<p>Lift the connector's latch from both sides, slide the ribbon in straight until it stops, push the latch down, then tug lightly: it shouldn't move. About 1 mm of copper still showing above the connector is normal.</p>
+
+<h2 id="move">Moving to another drive</h2>
+<p>How the SD card was moved to this SSD, and how to move to a bigger one later. A full clone keeps every path, the deployer, the backups and the Tailscale identity.</p>
+<ol>
+<li><b>Before:</b> run <code>joanpi-backup now</code>, then <code>sudo apt update &amp;&amp; sudo apt full-upgrade -y &amp;&amp; sudo rpi-eeprom-update -a &amp;&amp; sudo reboot</code>.</li>
+<li><b>Fit the new drive</b> with the power unplugged, boot from the current system, and check it shows up:
+<div class="cmd"><pre>ls -l /dev/nvme*
+sudo nvme smart-log /dev/nvme0n1</pre></div></li>
+<li><b>Stop everything that writes:</b>
+<div class="cmd"><pre>sudo systemctl stop 'joanpi-*.timer' 'joanpi-*.service' cron
+sudo systemctl stop docker.socket docker.service containerd</pre></div></li>
+<li><b>Clone</b> with <a href="https://github.com/geerlingguy/rpi-clone">rpi-clone</a> (installed in <code>/usr/local/sbin</code>). It erases the target, so check the booted disk and the destination in its summary before typing <code>yes</code>:
+<div class="cmd"><pre>sudo rpi-clone nvme0n1</pre></div></li>
+<li><b>Check the clone points at itself:</b> its PARTUUIDs must differ from the source's, and its <code>cmdline.txt</code> and <code>fstab</code> must use its own.
+<div class="cmd"><pre>sudo blkid
+sudo mount /dev/nvme0n1p1 /mnt &amp;&amp; grep -o 'root=[^ ]*' /mnt/cmdline.txt; sudo umount /mnt
+sudo mount /dev/nvme0n1p2 /mnt &amp;&amp; grep PARTUUID /mnt/etc/fstab; sudo umount /mnt</pre></div></li>
+<li><b>Switch:</b> shut down, remove the old drive or card, power on, check <code>findmnt /</code>, then set the <a href="#boot">boot order</a>.</li>
+<li><b>Verify:</b> <code>docker ps</code>, <code>systemctl list-timers 'joanpi-*'</code>, Pi Chart, and a click through every service.</li>
+</ol>
+<p class="note">Don't restart Docker on the old drive after cloning: the new one must stay the newest copy.</p>
+
+<footer>
+<span><a href="/">JoanPi home</a> - <a href="/docs/">Pi Docs</a> - <a href="/docs/recipes.html">Recipes</a></span>
+<span>Copyright © 2026 JoanPi. Tailnet only.</span>
+</footer>
+
+</div>
+<script src="/docs/docs.js"></script>
+</body>
+</html>

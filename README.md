@@ -49,6 +49,7 @@ Static pages in `site/docs/`, styled by `docs.css`; `docs.js` adds a Copy button
 |---|---|
 | `deploy.html` | Deploys: release tags, what the Pi does with them, what to do when one doesn't go live |
 | `recipes.html` | Recipes: commands for joan-pi (connect, services and ports, deploy, Docker, health, jobs, troubleshooting) |
+| `storage.html` | Storage: the NVMe SSD the Pi boots from, health checks, boot order, the SD card fallback, recovery, cloning to another drive |
 | `relevo.html` | Relevo on the Pi: where it lives, identity, the test period's notes job, ending the test, restore |
 | `phone.html` | Android phone backup and cleanup from the Mac, with `phone-dump.sh` (map, copy, verify, delete only what verified) |
 
@@ -113,7 +114,7 @@ The collector samples every 5 seconds and the page refreshes every 5 seconds whi
 
 What it reads:
 
-- CPU, memory, swap, load, uptime and network from `/proc`; temperature from `/sys`; free space from the filesystem `data/` lives on (the SD card).
+- CPU, memory, swap, load, uptime and network from `/proc`; temperature from `/sys`; free space from the filesystem `data/` lives on (the NVMe SSD since Dec 2026).
 - Undervoltage from the kernel's `rpi_volt` sensor, checked every second and kept per minute in the history. The Pi 5 has no "since boot" flag to read (the kernel driver clears it every 2 seconds), so the Power tile reports the last 48 hours instead. Thermal throttling shows as temperature.
 - For a container that is down: why it stopped (out of memory, a Docker error, or its exit code), when, and the last error-looking line of its log (the last line if none looks like an error). The log is read once per exit, so a crash loop doesn't cost a log read every refresh. Those log lines show on the page, so anything a service prints on crash is visible to the tailnet.
 - Per container: state, restarts and start time from the Docker API; CPU and memory from the container's cgroup files (cheaper than `docker stats`, which keeps a stream open per container). Where the memory controller is off, as is common on Raspberry Pi OS, memory falls back to the summed resident memory of the container's processes, which counts shared libraries once per process.
